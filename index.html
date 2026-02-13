@@ -1,0 +1,1574 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes">
+    <meta name="description" content="Sistema completo de control de asistencia y calificaciones mediante códigos QR">
+    <meta name="theme-color" content="#667eea">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Asistencia QR">
+    <title>Sistema de Asistencia y Calificaciones QR</title>
+    
+    <!-- PWA Manifest -->
+    <link rel="manifest" href="manifest.json">
+    
+    <!-- Iconos para diferentes dispositivos -->
+    <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+    <link rel="apple-touch-icon" href="icon-192.png">
+    <link rel="apple-touch-icon" sizes="152x152" href="icon-152.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="icon-192.png">
+    
+    <!-- Service Worker Registration -->
+    <script>
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('./sw.js')
+                    .then(reg => console.log('✅ Service Worker registrado'))
+                    .catch(err => console.log('❌ Error al registrar SW:', err));
+            });
+        }
+    </script>
+    
+    <!-- Librerías -->
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 10px;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            overflow: hidden;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 20px;
+            text-align: center;
+        }
+
+        .header h1 {
+            font-size: clamp(1.5em, 5vw, 2.5em);
+            margin-bottom: 10px;
+        }
+
+        .content {
+            padding: 15px;
+        }
+
+        /* Pestañas principales */
+        .main-tabs {
+            display: flex;
+            gap: 0;
+            background: #f8f9fa;
+            border-bottom: 3px solid #e0e0e0;
+        }
+
+        .main-tab {
+            flex: 1;
+            padding: 15px 20px;
+            background: #e9ecef;
+            border: none;
+            cursor: pointer;
+            font-size: 1.2em;
+            font-weight: bold;
+            color: #666;
+            transition: all 0.3s;
+        }
+
+        .main-tab.active {
+            color: #667eea;
+            background: white;
+            border-bottom: 4px solid #667eea;
+        }
+
+        .main-tab-content {
+            display: none;
+        }
+
+        .main-tab-content.active {
+            display: block;
+        }
+
+        /* Sub-pestañas */
+        .tabs {
+            display: flex;
+            gap: 5px;
+            margin: 20px 0;
+            border-bottom: 2px solid #e0e0e0;
+            overflow-x: auto;
+        }
+
+        .tab {
+            padding: 12px 20px;
+            background: none;
+            border: none;
+            cursor: pointer;
+            font-size: 1em;
+            color: #666;
+            transition: all 0.3s;
+            border-bottom: 3px solid transparent;
+            white-space: nowrap;
+        }
+
+        .tab.active {
+            color: #667eea;
+            border-bottom-color: #667eea;
+            font-weight: bold;
+        }
+
+        .tab-content {
+            display: none;
+        }
+
+        .tab-content.active {
+            display: block;
+        }
+
+        #reader, #readerList, #readerLookup, #readerGrades {
+            width: 100%;
+            max-width: 600px;
+            margin: 20px auto;
+            border: 3px solid #667eea;
+            border-radius: 10px;
+        }
+
+        .btn {
+            padding: 12px 24px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 10px;
+            font-size: 1em;
+            cursor: pointer;
+            margin: 10px 5px;
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+        }
+
+        .btn-secondary {
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+        }
+
+        .btn-success {
+            background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+        }
+
+        .btn-warning {
+            background: linear-gradient(135deg, #fa709a 0%, #fee140 100%);
+        }
+
+        .btn-small {
+            padding: 6px 12px;
+            font-size: 0.9em;
+        }
+
+        .alert {
+            padding: 15px;
+            border-radius: 10px;
+            margin: 20px 0;
+            display: none;
+        }
+
+        .alert.show {
+            display: block;
+        }
+
+        .alert-success {
+            background: #d4edda;
+            color: #155724;
+        }
+
+        .alert-error {
+            background: #f8d7da;
+            color: #721c24;
+        }
+
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin: 20px 0;
+        }
+
+        .stat-card {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 20px;
+            border-radius: 15px;
+            text-align: center;
+        }
+
+        .stat-card .number {
+            font-size: 3em;
+            font-weight: bold;
+        }
+
+        .form-group {
+            margin-bottom: 15px;
+        }
+
+        .form-group label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: 600;
+        }
+
+        .form-group input,
+        .form-group select {
+            width: 100%;
+            padding: 12px;
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            font-size: 1em;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+        }
+
+        thead {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        th, td {
+            padding: 12px;
+            text-align: left;
+            border: 1px solid #e0e0e0;
+        }
+
+        tbody tr:hover {
+            background-color: #f8f9fa;
+        }
+
+        /* Tabla de calificaciones */
+        .grades-table {
+            overflow-x: auto;
+        }
+
+        .grades-table th:first-child,
+        .grades-table td:first-child {
+            position: sticky;
+            left: 0;
+            background: white;
+            font-weight: bold;
+            min-width: 200px;
+        }
+
+        .grades-table thead th:first-child {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            z-index: 10;
+        }
+
+        .grade-btn {
+            padding: 8px 12px;
+            margin: 2px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 0.9em;
+        }
+
+        .grade-np { background: #6c757d; color: white; }
+        .grade-8 { background: #ffc107; color: #000; }
+        .grade-9 { background: #17a2b8; color: white; }
+        .grade-10 { background: #28a745; color: white; }
+
+        .modal {
+            display: none;
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.5);
+        }
+
+        .modal-content {
+            background-color: white;
+            margin: 10% auto;
+            padding: 30px;
+            border-radius: 15px;
+            width: 90%;
+            max-width: 500px;
+        }
+
+        .close {
+            float: right;
+            font-size: 28px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        .scanner-controls {
+            text-align: center;
+            margin: 20px 0;
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 60px 20px;
+            color: #999;
+        }
+
+        @media (max-width: 768px) {
+            .main-tabs {
+                flex-direction: column;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>📚 Sistema de Asistencia y Calificaciones</h1>
+            <p>Control mediante códigos QR</p>
+        </div>
+
+        <div class="content">
+            <!-- Pestañas Principales -->
+            <div class="main-tabs">
+                <button class="main-tab active" onclick="switchMainTab('asistencia')">📋 Asistencia</button>
+                <button class="main-tab" onclick="switchMainTab('calificaciones')">📊 Calificaciones</button>
+            </div>
+
+            <div id="alert" class="alert"></div>
+
+            <!-- ============ PESTAÑA ASISTENCIA ============ -->
+            <div id="mainTab-asistencia" class="main-tab-content active">
+                <!-- Sub-pestañas -->
+                <div class="tabs">
+                    <button class="tab active" onclick="switchTab('scanner')">📷 Escanear</button>
+                    <button class="tab" onclick="switchTab('list')">📝 Pase de Lista</button>
+                    <button class="tab" onclick="switchTab('records')">📊 Registros</button>
+                    <button class="tab" onclick="switchTab('lookup')">🔍 Buscar</button>
+                    <button class="tab" onclick="switchTab('generate')">🎨 Generar QR</button>
+                </div>
+
+                <!-- Tab: Escanear -->
+                <div id="tab-scanner" class="tab-content active">
+                    <h2 style="text-align: center;">📷 Escáner de Asistencia</h2>
+                    
+                    <div style="max-width: 600px; margin: 20px auto;">
+                        <div class="form-group">
+                            <label>Seleccionar Grupo (Opcional):</label>
+                            <select id="scannerGroupFilter">
+                                <option value="">Todos los grupos</option>
+                            </select>
+                        </div>
+                        <div id="selectedGroupInfo" style="text-align: center; color: #667eea; font-weight: bold; margin: 10px 0;"></div>
+                    </div>
+
+                    <div id="reader"></div>
+                    <div class="scanner-controls">
+                        <button class="btn" id="startBtn" onclick="startScanner()">▶️ Iniciar</button>
+                        <button class="btn btn-secondary" id="stopBtn" onclick="stopScanner()" disabled>⏹️ Detener</button>
+                    </div>
+                </div>
+
+                <!-- Tab: Pase de Lista -->
+                <div id="tab-list" class="tab-content">
+                    <h2>📝 Pase de Lista</h2>
+                    <div class="form-group">
+                        <label>Nombre de la Lista:</label>
+                        <input type="text" id="listName" placeholder="Ej: Matemáticas 1°A">
+                    </div>
+                    <div class="scanner-controls">
+                        <button class="btn" onclick="createNewList()">➕ Crear Lista</button>
+                    </div>
+
+                    <div id="listSelectContainer" style="display:none; margin: 20px 0;">
+                        <div class="form-group">
+                            <label>Seleccionar Lista:</label>
+                            <select id="listSelect" onchange="loadSelectedList()">
+                                <option value="">-- Selecciona una lista --</option>
+                            </select>
+                        </div>
+                        <button class="btn btn-secondary" onclick="deleteCurrentList()">🗑️ Eliminar Lista</button>
+                    </div>
+
+                    <div id="listScannerSection" style="display:none;">
+                        <h3 style="text-align:center;">Lista: <span id="currentListName" style="color:#667eea;"></span></h3>
+                        <div id="readerList"></div>
+                        <div class="scanner-controls">
+                            <button class="btn" id="startListBtn" onclick="startListScanner()">▶️ Iniciar</button>
+                            <button class="btn btn-secondary" id="stopListBtn" onclick="stopListScanner()" disabled>⏹️ Detener</button>
+                            <button class="btn btn-success" onclick="exportListToExcel()">📥 Exportar</button>
+                        </div>
+                        <div id="listStudentsContainer"></div>
+                    </div>
+                </div>
+
+                <!-- Tab: Registros -->
+                <div id="tab-records" class="tab-content">
+                    <h2>📊 Registros de Asistencia</h2>
+                    <div class="scanner-controls">
+                        <button class="btn btn-success" onclick="exportToExcel()">📥 Exportar</button>
+                        <button class="btn btn-warning" onclick="removeDuplicates()">🔄 Eliminar Duplicados</button>
+                        <button class="btn btn-secondary" onclick="clearAllRecords()">🗑️ Limpiar Todo</button>
+                    </div>
+                    <div id="recordsTable"></div>
+                </div>
+
+                <!-- Tab: Buscar -->
+                <div id="tab-lookup" class="tab-content">
+                    <h2 style="text-align:center;">🔍 Buscar Alumno</h2>
+                    <div id="readerLookup"></div>
+                    <div class="scanner-controls">
+                        <button class="btn" id="startLookupBtn" onclick="startLookupScanner()">▶️ Iniciar</button>
+                        <button class="btn btn-secondary" id="stopLookupBtn" onclick="stopLookupScanner()" disabled>⏹️ Detener</button>
+                    </div>
+                    <div id="lookupResults"></div>
+                </div>
+
+                <!-- Tab: Generar QR -->
+                <div id="tab-generate" class="tab-content">
+                    <h2>🎨 Generar Código QR</h2>
+                    <div style="max-width: 600px; margin: 0 auto;">
+                        <div class="form-group">
+                            <label>Nombre(s):</label>
+                            <input type="text" id="genName" placeholder="JUAN CARLOS">
+                        </div>
+                        <div class="form-group">
+                            <label>Apellido Paterno:</label>
+                            <input type="text" id="genLastName1" placeholder="GARCÍA">
+                        </div>
+                        <div class="form-group">
+                            <label>Apellido Materno:</label>
+                            <input type="text" id="genLastName2" placeholder="LÓPEZ">
+                        </div>
+                        <div class="form-group">
+                            <label>Grado:</label>
+                            <input type="text" id="genGrade" placeholder="1">
+                        </div>
+                        <div class="form-group">
+                            <label>Grupo:</label>
+                            <input type="text" id="genGroup" placeholder="A">
+                        </div>
+                        <div class="form-group">
+                            <label>Escuela:</label>
+                            <input type="text" id="genSchool" placeholder="PRIMARIA BENITO JUÁREZ">
+                        </div>
+                        <div class="scanner-controls">
+                            <button class="btn" onclick="generateQR()">✨ Generar QR</button>
+                        </div>
+                        <div id="qrOutput"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ============ PESTAÑA CALIFICACIONES ============ -->
+            <div id="mainTab-calificaciones" class="main-tab-content">
+                <h2>📊 Sistema de Calificaciones</h2>
+                
+                <div class="form-group">
+                    <label>Seleccionar Lista:</label>
+                    <select id="gradesListSelect" onchange="loadListForGrades()">
+                        <option value="">-- Selecciona una lista --</option>
+                    </select>
+                </div>
+
+                <div id="gradesContent" style="display:none;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin: 20px 0; flex-wrap: wrap;">
+                        <h3>Lista: <span id="gradesCurrentListName" style="color:#667eea;"></span></h3>
+                        <div>
+                            <button class="btn btn-small" onclick="showNewActivityModal()">➕ Nueva Actividad</button>
+                            <button class="btn btn-small btn-success" onclick="exportGradesToExcel()">📥 Exportar</button>
+                        </div>
+                    </div>
+
+                    <div id="gradesScannerSection" style="display:none;">
+                        <h3 style="text-align:center;">Actividad: <span id="currentActivityName" style="color:#667eea;"></span></h3>
+                        <div id="readerGrades"></div>
+                        <div class="scanner-controls">
+                            <button class="btn" id="startGradesBtn" onclick="startGradesScanner()">▶️ Iniciar Escáner</button>
+                            <button class="btn btn-secondary" id="stopGradesBtn" onclick="stopGradesScanner()" disabled>⏹️ Detener</button>
+                        </div>
+                    </div>
+
+                    <div class="grades-table">
+                        <table id="gradesTable">
+                            <thead>
+                                <tr id="gradesTableHeader">
+                                    <th>Alumno</th>
+                                    <th>Promedio</th>
+                                </tr>
+                            </thead>
+                            <tbody id="gradesTableBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Nueva Actividad -->
+    <div id="newActivityModal" class="modal">
+        <div class="modal-content">
+            <span class="close" onclick="closeNewActivityModal()">&times;</span>
+            <h2>Nueva Actividad</h2>
+            <div class="form-group">
+                <label>Título:</label>
+                <input type="text" id="activityTitle" placeholder="Ej: Examen Unidad 1">
+            </div>
+            <div class="form-group">
+                <label>Fecha:</label>
+                <input type="date" id="activityDate">
+            </div>
+            <div class="scanner-controls">
+                <button class="btn" onclick="createNewActivity()">✅ Crear</button>
+                <button class="btn btn-secondary" onclick="closeNewActivityModal()">❌ Cancelar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Calificación -->
+    <div id="gradeModal" class="modal">
+        <div class="modal-content">
+            <span class="close" onclick="closeGradeModal()">&times;</span>
+            <h2>Asignar Calificación</h2>
+            <p style="text-align:center; margin: 20px 0;">
+                <strong>Alumno:</strong><br>
+                <span id="gradeStudentName" style="font-size:1.3em; color:#667eea;"></span>
+            </p>
+            <p style="text-align:center;">
+                <strong>Actividad:</strong><br>
+                <span id="gradeActivityName" style="color:#666;"></span>
+            </p>
+            <div style="text-align:center; margin: 20px 0;">
+                <button class="grade-btn grade-np" onclick="assignGrade('N/P')">N/P</button>
+                <button class="grade-btn grade-8" onclick="assignGrade('8')">8</button>
+                <button class="grade-btn grade-9" onclick="assignGrade('9')">9</button>
+                <button class="grade-btn grade-10" onclick="assignGrade('10')">10</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Variables globales
+        let attendanceRecords = JSON.parse(localStorage.getItem('attendanceRecords')) || [];
+        let savedLists = JSON.parse(localStorage.getItem('savedLists')) || {};
+        let gradesData = JSON.parse(localStorage.getItem('gradesData')) || {};
+        
+        let currentList = null;
+        let currentListStudents = [];
+        let currentGradesList = null;
+        let currentActivity = null;
+        let pendingGradeStudent = null;
+
+        let html5QrCode = null;
+        let html5QrCodeList = null;
+        let html5QrCodeLookup = null;
+        let html5QrCodeGrades = null;
+
+        // ========== NAVEGACIÓN ==========
+        function switchMainTab(tabName) {
+            document.querySelectorAll('.main-tab').forEach(t => t.classList.remove('active'));
+            event.target.classList.add('active');
+            
+            document.querySelectorAll('.main-tab-content').forEach(c => c.classList.remove('active'));
+            document.getElementById(`mainTab-${tabName}`).classList.add('active');
+            
+            stopAllScanners();
+            
+            if (tabName === 'calificaciones') {
+                loadListsForGrades();
+            }
+        }
+
+        function switchTab(tabName) {
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            event.target.classList.add('active');
+            
+            document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+            document.getElementById(`tab-${tabName}`).classList.add('active');
+            
+            stopAllScanners();
+        }
+
+        function stopAllScanners() {
+            if (html5QrCode && html5QrCode.isScanning) {
+                html5QrCode.stop().catch(e => console.log(e));
+            }
+            if (html5QrCodeList && html5QrCodeList.isScanning) {
+                html5QrCodeList.stop().catch(e => console.log(e));
+            }
+            if (html5QrCodeLookup && html5QrCodeLookup.isScanning) {
+                html5QrCodeLookup.stop().catch(e => console.log(e));
+            }
+            if (html5QrCodeGrades && html5QrCodeGrades.isScanning) {
+                html5QrCodeGrades.stop().catch(e => console.log(e));
+            }
+        }
+
+        // ========== ALERTAS ==========
+        function showAlert(message, type) {
+            const alert = document.getElementById('alert');
+            alert.className = `alert alert-${type} show`;
+            alert.textContent = message;
+            setTimeout(() => alert.classList.remove('show'), 5000);
+        }
+
+        // ========== ESTADÍSTICAS ==========
+        function updateStats() {
+            // Estadísticas eliminadas - solo actualizar filtro de grupos
+            updateGroupFilter();
+        }
+
+        // ========== ESCÁNER ASISTENCIA ==========
+        function startScanner() {
+            if (!html5QrCode) {
+                html5QrCode = new Html5Qrcode("reader");
+            }
+
+            const selectedGroup = document.getElementById('scannerGroupFilter').value;
+            if (selectedGroup) {
+                document.getElementById('selectedGroupInfo').textContent = `Escaneando solo: ${selectedGroup}`;
+            } else {
+                document.getElementById('selectedGroupInfo').textContent = '';
+            }
+
+            html5QrCode.start(
+                { facingMode: "environment" },
+                { fps: 10, qrbox: 250 },
+                (text) => {
+                    const data = text.split(',');
+                    if (data.length === 6) {
+                        const [apellidoPaterno, apellidoMaterno, nombre, grado, grupo, escuela] = data;
+                        
+                        // Verificar si hay filtro de grupo
+                        const groupKey = `${grado}°${grupo}`;
+                        if (selectedGroup && selectedGroup !== groupKey) {
+                            showAlert(`❌ Este alumno es de ${groupKey}, no de ${selectedGroup}`, 'error');
+                            return;
+                        }
+                        
+                        const now = new Date();
+                        attendanceRecords.push({
+                            nombre, apellidoPaterno, apellidoMaterno, grado, grupo, escuela,
+                            fecha: now.toLocaleDateString('es-MX'),
+                            hora: now.toLocaleTimeString('es-MX')
+                        });
+                        localStorage.setItem('attendanceRecords', JSON.stringify(attendanceRecords));
+                        showAlert(`✅ ${apellidoPaterno} ${apellidoMaterno} ${nombre} - ${groupKey}`, 'success');
+                        updateStats();
+                        displayRecords();
+                        playSound();
+                    }
+                }
+            ).then(() => {
+                document.getElementById('startBtn').disabled = true;
+                document.getElementById('stopBtn').disabled = false;
+            });
+        }
+
+        function stopScanner() {
+            html5QrCode.stop().then(() => {
+                document.getElementById('startBtn').disabled = false;
+                document.getElementById('stopBtn').disabled = true;
+            });
+        }
+
+        // ========== PASE DE LISTA ==========
+        function createNewList() {
+            const name = document.getElementById('listName').value.trim();
+            if (!name) return alert('Ingresa un nombre');
+            if (savedLists[name]) return alert('Ya existe esa lista');
+            
+            savedLists[name] = [];
+            localStorage.setItem('savedLists', JSON.stringify(savedLists));
+            
+            currentList = name;
+            currentListStudents = [];
+            
+            updateListSelect();
+            document.getElementById('listSelectContainer').style.display = 'block';
+            document.getElementById('listSelect').value = name;
+            document.getElementById('listScannerSection').style.display = 'block';
+            document.getElementById('currentListName').textContent = name;
+            document.getElementById('listName').value = '';
+            
+            showAlert(`Lista "${name}" creada`, 'success');
+        }
+
+        function updateListSelect() {
+            const select = document.getElementById('listSelect');
+            select.innerHTML = '<option value="">-- Selecciona --</option>';
+            Object.keys(savedLists).forEach(name => {
+                const opt = document.createElement('option');
+                opt.value = name;
+                opt.textContent = name;
+                select.appendChild(opt);
+            });
+            if (Object.keys(savedLists).length > 0) {
+                document.getElementById('listSelectContainer').style.display = 'block';
+            }
+        }
+
+        function loadSelectedList() {
+            const name = document.getElementById('listSelect').value;
+            if (!name) {
+                document.getElementById('listScannerSection').style.display = 'none';
+                return;
+            }
+            currentList = name;
+            currentListStudents = savedLists[name] || [];
+            document.getElementById('listScannerSection').style.display = 'block';
+            document.getElementById('currentListName').textContent = name;
+            displayListStudents();
+        }
+
+        function deleteCurrentList() {
+            if (!currentList) return;
+            if (confirm(`¿Eliminar "${currentList}"?`)) {
+                delete savedLists[currentList];
+                delete gradesData[currentList];
+                localStorage.setItem('savedLists', JSON.stringify(savedLists));
+                localStorage.setItem('gradesData', JSON.stringify(gradesData));
+                currentList = null;
+                currentListStudents = [];
+                updateListSelect();
+                document.getElementById('listScannerSection').style.display = 'none';
+                showAlert('Lista eliminada', 'success');
+            }
+        }
+
+        function startListScanner() {
+            if (!currentList) return alert('Selecciona una lista');
+            if (!html5QrCodeList) html5QrCodeList = new Html5Qrcode("readerList");
+
+            html5QrCodeList.start(
+                { facingMode: "environment" },
+                { fps: 10, qrbox: 250 },
+                (text) => {
+                    const data = text.split(',');
+                    if (data.length === 6) {
+                        const [apellidoPaterno, apellidoMaterno, nombre, grado, grupo, escuela] = data;
+                        const exists = currentListStudents.some(s => 
+                            s.nombre === nombre && s.apellidoPaterno === apellidoPaterno && s.apellidoMaterno === apellidoMaterno
+                        );
+                        if (exists) {
+                            showAlert('Ya está en la lista', 'error');
+                            return;
+                        }
+                        currentListStudents.push({
+                            nombre, apellidoPaterno, apellidoMaterno, grado, grupo, escuela,
+                            fechaAgregado: new Date().toLocaleDateString('es-MX')
+                        });
+                        savedLists[currentList] = currentListStudents;
+                        localStorage.setItem('savedLists', JSON.stringify(savedLists));
+                        showAlert(`✅ ${apellidoPaterno} ${apellidoMaterno} ${nombre}`, 'success');
+                        displayListStudents();
+                        playSound();
+                    }
+                }
+            ).then(() => {
+                document.getElementById('startListBtn').disabled = true;
+                document.getElementById('stopListBtn').disabled = false;
+            });
+        }
+
+        function stopListScanner() {
+            html5QrCodeList.stop().then(() => {
+                document.getElementById('startListBtn').disabled = false;
+                document.getElementById('stopListBtn').disabled = true;
+            });
+        }
+
+        function displayListStudents() {
+            const container = document.getElementById('listStudentsContainer');
+            if (currentListStudents.length === 0) {
+                container.innerHTML = '<div class="empty-state"><p>📭 Lista vacía</p></div>';
+                return;
+            }
+
+            // NO ordenar - mantener el orden actual de la lista
+            container.innerHTML = `
+                <h3 style="text-align:center;">Total: ${currentListStudents.length}</h3>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Posición</th>
+                            <th>Nombre Completo</th>
+                            <th>Grado</th>
+                            <th>Grupo</th>
+                            <th>Fecha Registro</th>
+                            <th>Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${currentListStudents.map((s, i) => `
+                            <tr>
+                                <td>
+                                    ${i + 1}
+                                    <div style="display: inline-block; margin-left: 5px;">
+                                        <button onclick="moveStudentUp(${i})" 
+                                                class="btn-small" 
+                                                style="padding: 2px 6px; font-size: 0.8em;" 
+                                                ${i === 0 ? 'disabled' : ''}
+                                                title="Subir">⬆️</button>
+                                        <button onclick="moveStudentDown(${i})" 
+                                                class="btn-small" 
+                                                style="padding: 2px 6px; font-size: 0.8em;" 
+                                                ${i === currentListStudents.length - 1 ? 'disabled' : ''}
+                                                title="Bajar">⬇️</button>
+                                    </div>
+                                </td>
+                                <td>${s.apellidoPaterno} ${s.apellidoMaterno} ${s.nombre}</td>
+                                <td>${s.grado}</td>
+                                <td>${s.grupo}</td>
+                                <td>${s.fechaAgregado}</td>
+                                <td>
+                                    <button onclick="removeStudent(${i})" class="btn-small btn-secondary">🗑️</button>
+                                </td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            `;
+        }
+
+        function removeStudent(index) {
+            const s = currentListStudents[index];
+            if (confirm(`¿Eliminar ${s.nombre} ${s.apellidoPaterno}?`)) {
+                currentListStudents.splice(index, 1);
+                savedLists[currentList] = currentListStudents;
+                localStorage.setItem('savedLists', JSON.stringify(savedLists));
+                displayListStudents();
+            }
+        }
+
+        function moveStudentUp(index) {
+            if (index === 0) return;
+            
+            // Intercambiar posiciones
+            const temp = currentListStudents[index];
+            currentListStudents[index] = currentListStudents[index - 1];
+            currentListStudents[index - 1] = temp;
+            
+            savedLists[currentList] = currentListStudents;
+            localStorage.setItem('savedLists', JSON.stringify(savedLists));
+            displayListStudents();
+        }
+
+        function moveStudentDown(index) {
+            if (index === currentListStudents.length - 1) return;
+            
+            // Intercambiar posiciones
+            const temp = currentListStudents[index];
+            currentListStudents[index] = currentListStudents[index + 1];
+            currentListStudents[index + 1] = temp;
+            
+            savedLists[currentList] = currentListStudents;
+            localStorage.setItem('savedLists', JSON.stringify(savedLists));
+            displayListStudents();
+        }
+
+        function exportListToExcel() {
+            if (currentListStudents.length === 0) return alert('Lista vacía');
+            const data = currentListStudents.map((s, i) => ({
+                'No.': i + 1,
+                'Nombre': s.nombre,
+                'Apellido Paterno': s.apellidoPaterno,
+                'Apellido Materno': s.apellidoMaterno,
+                'Grado': s.grado,
+                'Grupo': s.grupo
+            }));
+            const ws = XLSX.utils.json_to_sheet(data);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'Lista');
+            XLSX.writeFile(wb, `Lista_${currentList}.xlsx`);
+        }
+
+        // ========== REGISTROS ==========
+        function displayRecords() {
+            const table = document.getElementById('recordsTable');
+            if (attendanceRecords.length === 0) {
+                table.innerHTML = '<div class="empty-state"><p>📭 Sin registros</p></div>';
+                return;
+            }
+
+            // Obtener todas las fechas únicas ordenadas
+            const allDates = [...new Set(attendanceRecords.map(r => r.fecha))].sort((a, b) => {
+                const [dayA, monthA, yearA] = a.split('/');
+                const [dayB, monthB, yearB] = b.split('/');
+                const dateA = new Date(yearA, monthA - 1, dayA);
+                const dateB = new Date(yearB, monthB - 1, dayB);
+                return dateA - dateB;
+            });
+
+            // Obtener todos los alumnos únicos agrupados por grado y grupo
+            const studentsMap = new Map();
+            attendanceRecords.forEach(r => {
+                const key = `${r.nombre}_${r.apellidoPaterno}_${r.apellidoMaterno}`;
+                if (!studentsMap.has(key)) {
+                    studentsMap.set(key, {
+                        nombre: r.nombre,
+                        apellidoPaterno: r.apellidoPaterno,
+                        apellidoMaterno: r.apellidoMaterno,
+                        grado: r.grado,
+                        grupo: r.grupo,
+                        escuela: r.escuela
+                    });
+                }
+            });
+
+            // Agrupar alumnos por grado y grupo
+            const groups = new Map();
+            studentsMap.forEach((student, key) => {
+                const groupKey = `${student.grado}_${student.grupo}`;
+                if (!groups.has(groupKey)) {
+                    groups.set(groupKey, []);
+                }
+                groups.get(groupKey).push({ key, ...student });
+            });
+
+            // Crear mapa de asistencias por alumno y fecha
+            const attendanceMap = new Map();
+            attendanceRecords.forEach(r => {
+                const studentKey = `${r.nombre}_${r.apellidoPaterno}_${r.apellidoMaterno}`;
+                if (!attendanceMap.has(studentKey)) {
+                    attendanceMap.set(studentKey, new Map());
+                }
+                attendanceMap.get(studentKey).set(r.fecha, r.hora);
+            });
+
+            // Generar HTML para cada grupo
+            let tableHTML = '';
+            groups.forEach((students, groupKey) => {
+                const [grado, grupo] = groupKey.split('_');
+                
+                // Ordenar estudiantes alfabéticamente
+                students.sort((a, b) => 
+                    `${a.apellidoPaterno} ${a.apellidoMaterno} ${a.nombre}`.localeCompare(
+                        `${b.apellidoPaterno} ${b.apellidoMaterno} ${b.nombre}`
+                    )
+                );
+
+                tableHTML += `
+                    <h3 style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 10px; margin-top: 20px; border-radius: 5px;">
+                        Grado ${grado} - Grupo ${grupo}
+                    </h3>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th style="min-width: 200px;">Alumno</th>
+                                ${allDates.map(date => `<th>${date}</th>`).join('')}
+                                <th>Total Asist.</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${students.map((student, idx) => {
+                                let totalAsistencias = 0;
+                                const row = `
+                                    <tr>
+                                        <td style="font-weight: bold;">${idx + 1}. ${student.apellidoPaterno} ${student.apellidoMaterno} ${student.nombre}</td>
+                                        ${allDates.map(date => {
+                                            const studentAttendance = attendanceMap.get(student.key);
+                                            if (studentAttendance && studentAttendance.has(date)) {
+                                                totalAsistencias++;
+                                                const hora = studentAttendance.get(date);
+                                                return `<td style="background: #d4edda; text-align: center;" title="Hora: ${hora}">✓</td>`;
+                                            } else {
+                                                return `<td style="background: #f8d7da; text-align: center;">✗</td>`;
+                                            }
+                                        }).join('')}
+                                        <td style="background: #e7f3ff; text-align: center; font-weight: bold;">${totalAsistencias}</td>
+                                    </tr>
+                                `;
+                                return row;
+                            }).join('')}
+                        </tbody>
+                    </table>
+                `;
+            });
+
+            table.innerHTML = tableHTML;
+        }
+
+        function deleteRecord(i) {
+            if (confirm('¿Eliminar este registro?')) {
+                attendanceRecords.splice(i, 1);
+                localStorage.setItem('attendanceRecords', JSON.stringify(attendanceRecords));
+                displayRecords();
+                updateStats();
+            }
+        }
+
+        function exportToExcel() {
+            if (attendanceRecords.length === 0) return alert('Sin registros');
+            const data = attendanceRecords.map((r, i) => ({
+                'No.': i + 1,
+                'Nombre': r.nombre,
+                'Apellido Paterno': r.apellidoPaterno,
+                'Apellido Materno': r.apellidoMaterno,
+                'Grado': r.grado,
+                'Grupo': r.grupo,
+                'Fecha': r.fecha,
+                'Hora': r.hora
+            }));
+            const ws = XLSX.utils.json_to_sheet(data);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'Asistencias');
+            XLSX.writeFile(wb, 'Asistencias.xlsx');
+        }
+
+        function clearAllRecords() {
+            if (confirm('¿Eliminar TODOS los registros?')) {
+                attendanceRecords = [];
+                localStorage.removeItem('attendanceRecords');
+                displayRecords();
+                updateStats();
+            }
+        }
+
+        function removeDuplicates() {
+            const original = attendanceRecords.length;
+            const unique = [];
+            const seen = new Set();
+            
+            attendanceRecords.forEach(r => {
+                const key = `${r.nombre}_${r.apellidoPaterno}_${r.apellidoMaterno}_${r.fecha}`;
+                if (!seen.has(key)) {
+                    seen.add(key);
+                    unique.push(r);
+                }
+            });
+            
+            attendanceRecords = unique;
+            localStorage.setItem('attendanceRecords', JSON.stringify(attendanceRecords));
+            alert(`Eliminados: ${original - unique.length}`);
+            displayRecords();
+            updateStats();
+        }
+
+        // ========== BUSCAR ALUMNO ==========
+        function startLookupScanner() {
+            if (!html5QrCodeLookup) html5QrCodeLookup = new Html5Qrcode("readerLookup");
+
+            html5QrCodeLookup.start(
+                { facingMode: "environment" },
+                { fps: 10, qrbox: 250 },
+                (text) => {
+                    const data = text.split(',');
+                    if (data.length === 6) {
+                        const [apellidoPaterno, apellidoMaterno, nombre] = data;
+                        const records = attendanceRecords.filter(r => 
+                            r.nombre === nombre && r.apellidoPaterno === apellidoPaterno && r.apellidoMaterno === apellidoMaterno
+                        );
+                        
+                        const results = document.getElementById('lookupResults');
+                        if (records.length === 0) {
+                            results.innerHTML = `<div class="empty-state"><p>❌ Sin registros para ${apellidoPaterno} ${apellidoMaterno} ${nombre}</p></div>`;
+                        } else {
+                            results.innerHTML = `
+                                <h3 style="text-align:center; color:#667eea;">${apellidoPaterno} ${apellidoMaterno} ${nombre}</h3>
+                                <p style="text-align:center; font-size:1.5em; color:#28a745;">Total: ${records.length} asistencias</p>
+                                <table>
+                                    <thead><tr><th>No.</th><th>Fecha</th><th>Hora</th></tr></thead>
+                                    <tbody>
+                                        ${records.map((r, i) => `<tr><td>${i+1}</td><td>${r.fecha}</td><td>${r.hora}</td></tr>`).join('')}
+                                    </tbody>
+                                </table>
+                            `;
+                        }
+                        playSound();
+                    }
+                }
+            ).then(() => {
+                document.getElementById('startLookupBtn').disabled = true;
+                document.getElementById('stopLookupBtn').disabled = false;
+            });
+        }
+
+        function stopLookupScanner() {
+            html5QrCodeLookup.stop().then(() => {
+                document.getElementById('startLookupBtn').disabled = false;
+                document.getElementById('stopLookupBtn').disabled = true;
+            });
+        }
+
+        // ========== GENERAR QR ==========
+        function generateQR() {
+            const nombre = document.getElementById('genName').value.trim().toUpperCase();
+            const ap1 = document.getElementById('genLastName1').value.trim().toUpperCase();
+            const ap2 = document.getElementById('genLastName2').value.trim().toUpperCase();
+            const grado = document.getElementById('genGrade').value.trim().toUpperCase();
+            const grupo = document.getElementById('genGroup').value.trim().toUpperCase();
+            const escuela = document.getElementById('genSchool').value.trim().toUpperCase();
+
+            if (!nombre || !ap1 || !ap2 || !grado || !grupo || !escuela) {
+                return alert('Completa todos los campos');
+            }
+
+            const qrData = `${ap1},${ap2},${nombre},${grado},${grupo},${escuela}`;
+            const output = document.getElementById('qrOutput');
+            
+            output.innerHTML = `
+                <div style="text-align:center; margin:20px;">
+                    <div id="qrcode"></div>
+                    <p style="margin-top:20px;"><strong>${ap1} ${ap2} ${nombre}</strong></p>
+                    <p>${grado}${grupo} - ${escuela}</p>
+                </div>
+            `;
+
+            if (typeof QRCode !== 'undefined') {
+                try {
+                    new QRCode(document.getElementById('qrcode'), {
+                        text: qrData,
+                        width: 256,
+                        height: 256,
+                        correctLevel: QRCode.CorrectLevel.L
+                    });
+                } catch (error) {
+                    console.error('Error generando QR:', error);
+                    const encoded = encodeURIComponent(qrData);
+                    document.getElementById('qrcode').innerHTML = 
+                        `<img src="https://api.qrserver.com/v1/create-qr-code/?size=256x256&data=${encoded}&choe=UTF-8">`;
+                }
+            } else {
+                const encoded = encodeURIComponent(qrData);
+                document.getElementById('qrcode').innerHTML = 
+                    `<img src="https://api.qrserver.com/v1/create-qr-code/?size=256x256&data=${encoded}&choe=UTF-8">`;
+            }
+        }
+
+        // ========== CALIFICACIONES ==========
+        function loadListsForGrades() {
+            const select = document.getElementById('gradesListSelect');
+            select.innerHTML = '<option value="">-- Selecciona --</option>';
+            Object.keys(savedLists).forEach(name => {
+                const opt = document.createElement('option');
+                opt.value = name;
+                opt.textContent = name;
+                select.appendChild(opt);
+            });
+        }
+
+        function loadListForGrades() {
+            const name = document.getElementById('gradesListSelect').value;
+            if (!name) {
+                document.getElementById('gradesContent').style.display = 'none';
+                return;
+            }
+
+            currentGradesList = name;
+            document.getElementById('gradesCurrentListName').textContent = name;
+            document.getElementById('gradesContent').style.display = 'block';
+
+            if (!gradesData[name]) {
+                gradesData[name] = { activities: [], grades: {} };
+            }
+
+            displayGradesTable();
+        }
+
+        function showNewActivityModal() {
+            document.getElementById('activityDate').value = new Date().toISOString().split('T')[0];
+            document.getElementById('newActivityModal').style.display = 'block';
+        }
+
+        function closeNewActivityModal() {
+            document.getElementById('newActivityModal').style.display = 'none';
+            document.getElementById('activityTitle').value = '';
+        }
+
+        function createNewActivity() {
+            const title = document.getElementById('activityTitle').value.trim();
+            const date = document.getElementById('activityDate').value;
+            
+            if (!title || !date) return alert('Completa todos los campos');
+
+            const id = `act_${Date.now()}`;
+            const formattedDate = new Date(date).toLocaleDateString('es-MX');
+            const activity = {
+                id,
+                title,
+                date,
+                fullTitle: `${title} (${formattedDate})`
+            };
+
+            gradesData[currentGradesList].activities.push(activity);
+            localStorage.setItem('gradesData', JSON.stringify(gradesData));
+
+            closeNewActivityModal();
+            displayGradesTable();
+            showAlert('Actividad creada', 'success');
+
+            currentActivity = id;
+            document.getElementById('currentActivityName').textContent = activity.fullTitle;
+            document.getElementById('gradesScannerSection').style.display = 'block';
+        }
+
+        function displayGradesTable() {
+            const listData = gradesData[currentGradesList];
+            const students = savedLists[currentGradesList] || [];
+            
+            if (students.length === 0) {
+                document.getElementById('gradesTable').innerHTML = 
+                    '<div class="empty-state"><p>📭 Agrega alumnos primero</p></div>';
+                return;
+            }
+
+            // NO ordenar - usar el orden de la lista original
+            let header = '<tr><th>Posición</th><th>Alumno</th>';
+            listData.activities.forEach(act => {
+                header += `
+                    <th>
+                        ${act.fullTitle}
+                        <br>
+                        <button class="btn-small btn-secondary" onclick="deleteActivity('${act.id}')" style="margin-top:5px;" title="Eliminar actividad">🗑️</button>
+                    </th>
+                `;
+            });
+            header += '<th>Promedio</th></tr>';
+
+            let body = '';
+            students.forEach((student, idx) => {
+                const key = `${student.nombre}_${student.apellidoPaterno}_${student.apellidoMaterno}`;
+                const studentGrades = listData.grades[key] || {};
+                
+                let sum = 0, count = 0;
+                body += `<tr>
+                    <td>
+                        ${idx + 1}
+                        <div style="display: inline-block; margin-left: 5px;">
+                            <button onclick="moveGradeStudentUp(${idx})" 
+                                    class="btn-small" 
+                                    style="padding: 2px 6px; font-size: 0.8em;" 
+                                    ${idx === 0 ? 'disabled' : ''}
+                                    title="Subir">⬆️</button>
+                            <button onclick="moveGradeStudentDown(${idx})" 
+                                    class="btn-small" 
+                                    style="padding: 2px 6px; font-size: 0.8em;" 
+                                    ${idx === students.length - 1 ? 'disabled' : ''}
+                                    title="Bajar">⬇️</button>
+                        </div>
+                    </td>
+                    <td>${student.apellidoPaterno} ${student.apellidoMaterno} ${student.nombre}</td>`;
+                
+                listData.activities.forEach(act => {
+                    const grade = studentGrades[act.id] || '-';
+                    let cls = '';
+                    
+                    if (grade === 'N/P') cls = 'grade-np';
+                    else if (grade === '8') { cls = 'grade-8'; sum += 8; count++; }
+                    else if (grade === '9') { cls = 'grade-9'; sum += 9; count++; }
+                    else if (grade === '10') { cls = 'grade-10'; sum += 10; count++; }
+                    
+                    body += '<td>';
+                    if (grade !== '-') {
+                        body += `
+                            <span class="grade-btn ${cls}">${grade}</span>
+                            <br>
+                            <button class="btn-small" onclick="modifyGrade('${key}','${act.id}')" style="margin-top:5px; font-size:0.8em;" title="Modificar">✏️</button>
+                        `;
+                    } else {
+                        body += `
+                            <button class="grade-btn grade-np" onclick="setGrade('${key}','${act.id}','N/P')">N/P</button>
+                            <button class="grade-btn grade-8" onclick="setGrade('${key}','${act.id}','8')">8</button>
+                            <button class="grade-btn grade-9" onclick="setGrade('${key}','${act.id}','9')">9</button>
+                            <button class="grade-btn grade-10" onclick="setGrade('${key}','${act.id}','10')">10</button>
+                        `;
+                    }
+                    body += '</td>';
+                });
+                
+                const avg = count > 0 ? (sum / count).toFixed(2) : '-';
+                body += `<td style="background:#e7f3ff; font-weight:bold;">${avg}</td></tr>`;
+            });
+
+            document.getElementById('gradesTableHeader').innerHTML = header;
+            document.getElementById('gradesTableBody').innerHTML = body;
+        }
+
+        function setGrade(studentKey, activityId, grade) {
+            if (!gradesData[currentGradesList].grades[studentKey]) {
+                gradesData[currentGradesList].grades[studentKey] = {};
+            }
+            gradesData[currentGradesList].grades[studentKey][activityId] = grade;
+            localStorage.setItem('gradesData', JSON.stringify(gradesData));
+            displayGradesTable();
+            showAlert('Calificación asignada', 'success');
+        }
+
+        function modifyGrade(studentKey, activityId) {
+            const currentGrade = gradesData[currentGradesList].grades[studentKey]?.[activityId] || '-';
+            
+            // Obtener nombre del estudiante
+            const students = savedLists[currentGradesList] || [];
+            const parts = studentKey.split('_');
+            const nombre = parts[0];
+            const apellidoPaterno = parts[1];
+            const apellidoMaterno = parts[2];
+            
+            // Obtener nombre de la actividad
+            const activity = gradesData[currentGradesList].activities.find(a => a.id === activityId);
+            
+            // Mostrar modal para modificar
+            pendingGradeStudent = studentKey;
+            currentActivity = activityId;
+            document.getElementById('gradeStudentName').textContent = `${apellidoPaterno} ${apellidoMaterno} ${nombre}`;
+            document.getElementById('gradeActivityName').textContent = `${activity.fullTitle} (Actual: ${currentGrade})`;
+            document.getElementById('gradeModal').style.display = 'block';
+        }
+
+        function moveGradeStudentUp(index) {
+            if (index === 0) return;
+            
+            const students = savedLists[currentGradesList];
+            const temp = students[index];
+            students[index] = students[index - 1];
+            students[index - 1] = temp;
+            
+            savedLists[currentGradesList] = students;
+            localStorage.setItem('savedLists', JSON.stringify(savedLists));
+            displayGradesTable();
+        }
+
+        function moveGradeStudentDown(index) {
+            const students = savedLists[currentGradesList];
+            if (index === students.length - 1) return;
+            
+            const temp = students[index];
+            students[index] = students[index + 1];
+            students[index + 1] = temp;
+            
+            savedLists[currentGradesList] = students;
+            localStorage.setItem('savedLists', JSON.stringify(savedLists));
+            displayGradesTable();
+        }
+
+        function deleteActivity(activityId) {
+            const activity = gradesData[currentGradesList].activities.find(a => a.id === activityId);
+            
+            if (!confirm(`¿Eliminar la actividad "${activity.fullTitle}" y todas sus calificaciones?`)) {
+                return;
+            }
+
+            // Eliminar actividad del array
+            gradesData[currentGradesList].activities = gradesData[currentGradesList].activities.filter(
+                a => a.id !== activityId
+            );
+
+            // Eliminar todas las calificaciones de esta actividad
+            Object.keys(gradesData[currentGradesList].grades).forEach(studentKey => {
+                if (gradesData[currentGradesList].grades[studentKey][activityId]) {
+                    delete gradesData[currentGradesList].grades[studentKey][activityId];
+                }
+            });
+
+            localStorage.setItem('gradesData', JSON.stringify(gradesData));
+            displayGradesTable();
+            showAlert('Actividad eliminada', 'success');
+
+            // Si era la actividad actual del escáner, ocultarlo
+            if (currentActivity === activityId) {
+                document.getElementById('gradesScannerSection').style.display = 'none';
+                currentActivity = null;
+            }
+        }
+
+        function startGradesScanner() {
+            if (!currentActivity) return alert('Crea una actividad primero');
+            if (!html5QrCodeGrades) html5QrCodeGrades = new Html5Qrcode("readerGrades");
+
+            html5QrCodeGrades.start(
+                { facingMode: "environment" },
+                { fps: 10, qrbox: 250 },
+                (text) => {
+                    const data = text.split(',');
+                    if (data.length === 6) {
+                        const [apellidoPaterno, apellidoMaterno, nombre] = data;
+                        const key = `${nombre}_${apellidoPaterno}_${apellidoMaterno}`;
+                        
+                        const students = savedLists[currentGradesList] || [];
+                        const exists = students.some(s => 
+                            s.nombre === nombre && s.apellidoPaterno === apellidoPaterno && s.apellidoMaterno === apellidoMaterno
+                        );
+
+                        if (!exists) {
+                            return showAlert('Alumno no está en la lista', 'error');
+                        }
+
+                        const currentGrade = gradesData[currentGradesList].grades[key]?.[currentActivity];
+                        if (currentGrade) {
+                            return showAlert(`Ya tiene: ${currentGrade}`, 'error');
+                        }
+
+                        pendingGradeStudent = key;
+                        document.getElementById('gradeStudentName').textContent = 
+                            `${apellidoPaterno} ${apellidoMaterno} ${nombre}`;
+                        const activity = gradesData[currentGradesList].activities.find(a => a.id === currentActivity);
+                        document.getElementById('gradeActivityName').textContent = activity.fullTitle;
+                        document.getElementById('gradeModal').style.display = 'block';
+                        playSound();
+                    }
+                }
+            ).then(() => {
+                document.getElementById('startGradesBtn').disabled = true;
+                document.getElementById('stopGradesBtn').disabled = false;
+            });
+        }
+
+        function stopGradesScanner() {
+            html5QrCodeGrades.stop().then(() => {
+                document.getElementById('startGradesBtn').disabled = false;
+                document.getElementById('stopGradesBtn').disabled = true;
+            });
+        }
+
+        function closeGradeModal() {
+            document.getElementById('gradeModal').style.display = 'none';
+            pendingGradeStudent = null;
+        }
+
+        function assignGrade(grade) {
+            if (!pendingGradeStudent || !currentActivity) return;
+
+            if (!gradesData[currentGradesList].grades[pendingGradeStudent]) {
+                gradesData[currentGradesList].grades[pendingGradeStudent] = {};
+            }
+
+            gradesData[currentGradesList].grades[pendingGradeStudent][currentActivity] = grade;
+            localStorage.setItem('gradesData', JSON.stringify(gradesData));
+
+            closeGradeModal();
+            displayGradesTable();
+            showAlert('✅ Calificación asignada', 'success');
+        }
+
+        function exportGradesToExcel() {
+            const listData = gradesData[currentGradesList];
+            const students = savedLists[currentGradesList] || [];
+            
+            if (students.length === 0) return alert('No hay alumnos');
+
+            const sorted = [...students].sort((a, b) => 
+                `${a.apellidoPaterno} ${a.apellidoMaterno} ${a.nombre}`.localeCompare(
+                    `${b.apellidoPaterno} ${b.apellidoMaterno} ${b.nombre}`
+                )
+            );
+
+            const data = sorted.map(student => {
+                const key = `${student.nombre}_${student.apellidoPaterno}_${student.apellidoMaterno}`;
+                const studentGrades = listData.grades[key] || {};
+                
+                const row = {
+                    'Alumno': `${student.apellidoPaterno} ${student.apellidoMaterno} ${student.nombre}`,
+                    'Grado': student.grado,
+                    'Grupo': student.grupo
+                };
+
+                let sum = 0, count = 0;
+                listData.activities.forEach(act => {
+                    const grade = studentGrades[act.id] || '-';
+                    row[act.fullTitle] = grade;
+                    
+                    if (grade === '8') { sum += 8; count++; }
+                    else if (grade === '9') { sum += 9; count++; }
+                    else if (grade === '10') { sum += 10; count++; }
+                });
+
+                row['Promedio'] = count > 0 ? (sum / count).toFixed(2) : '-';
+                return row;
+            });
+
+            const ws = XLSX.utils.json_to_sheet(data);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'Calificaciones');
+            XLSX.writeFile(wb, `Calificaciones_${currentGradesList}.xlsx`);
+        }
+
+        // ========== UTILIDADES ==========
+        function updateGroupFilter() {
+            const select = document.getElementById('scannerGroupFilter');
+            if (!select) return;
+            
+            // Obtener grupos únicos de los registros
+            const groups = new Set();
+            attendanceRecords.forEach(r => {
+                groups.add(`${r.grado}°${r.grupo}`);
+            });
+            
+            // Ordenar grupos
+            const sortedGroups = Array.from(groups).sort();
+            
+            // Actualizar selector
+            const currentValue = select.value;
+            select.innerHTML = '<option value="">Todos los grupos</option>';
+            sortedGroups.forEach(group => {
+                const opt = document.createElement('option');
+                opt.value = group;
+                opt.textContent = group;
+                select.appendChild(opt);
+            });
+            
+            // Restaurar selección si existe
+            if (currentValue && sortedGroups.includes(currentValue)) {
+                select.value = currentValue;
+            }
+        }
+
+        function playSound() {
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.frequency.value = 800;
+                gain.gain.setValueAtTime(0.3, ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.3);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.3);
+            } catch(e) {}
+        }
+
+        window.onclick = (e) => {
+            if (e.target.className === 'modal') {
+                e.target.style.display = 'none';
+            }
+        };
+
+        // ========== INICIALIZAR ==========
+        window.addEventListener('load', () => {
+            console.log('App cargada');
+            console.log('Html5Qrcode:', typeof Html5Qrcode !== 'undefined');
+            console.log('XLSX:', typeof XLSX !== 'undefined');
+            console.log('QRCode:', typeof QRCode !== 'undefined');
+            
+            updateStats();
+            updateListSelect();
+            displayRecords();
+            updateGroupFilter();
+        });
+    </script>
+</body>
+</html>
